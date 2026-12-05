@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doomscroll Callout</title>
+<style>
+  :root { --bg:#0e0f13; --card:#181a21; --line:#2a2d38; --text:#e9eaf0; --muted:#9a9db0; --accent:#ff3b3b; --ok:#3ddc84; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { margin: 0 0 4px; font-size: 28px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .grid { display:grid; grid-template-columns: 1.4fr 1fr; gap:16px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; }
+  .card h2 { font-size:15px; margin:0 0 12px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.05em; }
+  .stage { position:relative; aspect-ratio: 4/3; background:#000; border-radius:10px; overflow:hidden; }
+  video, canvas.overlay { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transform: scaleX(-1); }
+  .stage .placeholder { position:absolute; inset:0; display:grid; place-items:center; color:var(--muted); text-align:center; padding:20px; }
+  .status { display:flex; align-items:center; gap:8px; margin-top:12px; font-weight:600; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--muted); }
+  .dot.on { background:var(--ok); } .dot.warn { background:#ffb020; } .dot.bad { background:var(--accent); }
+  .meter { height:6px; background:var(--line); border-radius:3px; margin-top:8px; overflow:hidden; }
+  .meter > div { height:100%; width:0; background:var(--accent); transition: width .2s; }
+  button { font: inherit; font-weight:600; border:0; border-radius:10px; padding:10px 16px; cursor:pointer; background:var(--accent); color:#fff; }
+  button.secondary { background:var(--line); color:var(--text); }
+  button:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .big { font-size:56px; font-weight:800; line-height:1; }
+  label { display:block; font-size:14px; margin:12px 0 4px; color:var(--muted); }
+  input[type=range] { width:100%; }
+  ul.clips { list-style:none; padding:0; margin:8px 0 0; max-height:180px; overflow:auto; }
+  ul.clips li { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  ul.clips li span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  ul.clips button { padding:4px 8px; font-size:12px; }
+  .hint { font-size:13px; color:var(--muted); }
+  #callout { position:fixed; inset:0; display:none; place-items:center; background:rgba(255,30,30,.88); z-index:10; text-align:center; padding:24px; animation: pulse .35s alternate infinite; }
+  #callout.show { display:grid; }
+  #callout h3 { font-size: clamp(36px, 8vw, 96px); margin:0; text-transform:uppercase; }
+  #callout p { font-size: 22px; margin: 12px 0 24px; }
+  @keyframes pulse { from { background:rgba(255,30,30,.88);} to { background:rgba(150,0,0,.92);} }
+</style>
+</head>
+<body>
+<main>
+  <h1>📵 Doomscroll Callout</h1>
+  <p class="sub">Keep this tab open while you work. If your webcam catches a phone in your hand, you get called out.</p>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Camera</h2>
+      <div class="stage">
+        <video id="video" playsinline muted></video>
+        <canvas id="overlay" class="overlay"></canvas>
+        <div class="placeholder" id="placeholder">Press <b>&nbsp;Start&nbsp;</b> and allow camera access.<br>Video never leaves your computer.</div>
+      </div>
+      <div class="status"><span class="dot" id="dot"></span><span id="statusText">Not running</span></div>
+      <div class="meter"><div id="meter"></div></div>
+      <div class="row" style="margin-top:12px">
+        <button id="startBtn">Start</button>
+        <button id="stopBtn" class="secondary" disabled>Pause</button>
+        <button id="testBtn" class="secondary">Test callout</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Caught today</h2>
+      <div class="big" id="count">0</div>
+      <p class="hint" id="lastCaught">Clean so far.</p>
+      <button id="resetBtn" class="secondary">Reset counter</button>
+
+      <h2 style="margin-top:24px">Settings</h2>
+      <label>Phone must be visible for <b id="holdVal"></b> s</label>
+      <input type="range" id="hold" min="1" max="10" step="0.5">
+      <label>Wait <b id="coolVal"></b> s between callouts</label>
+      <input type="range" id="cool" min="3" max="60" step="1">
+      <label>Detection sensitivity <b id="sensVal"></b></label>
+      <input type="range" id="sens" min="0.3" max="0.8" step="0.05">
+      <label><input type="checkbox" id="notify"> Also send a desktop notification</label>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:16px">
+    <h2>Callout clips</h2>
+    <p class="hint">Add your own audio clips (mp3, wav, m4a, ogg). A random one plays each time you're caught. They're saved in this browser only. With no clips, a voice reads a roast line instead.</p>
+    <div class="row">
+      <input type="file" id="clipInput" accept="audio/*" multiple>
+    </div>
+    <ul class="clips" id="clipList"></ul>
+  </section>
+</main>
+
+<div id="callout">
+  <div>
+    <h3 id="calloutTitle">Phone down.</h3>
+    <p id="calloutLine">Lock in.</p>
+    <button class="secondary" id="dismissBtn">OK, I'm locking in</button>
+  </div>
+</div>
+
+<script src="vendor/tf.min.js"></script>
+<script src="vendor/coco-ssd.min.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const video = $('video'), overlay = $('overlay'), ctx = overlay.getContext('2d');
+
+  // ---------- settings ----------
+  const defaults = { hold: 3, cool: 15, sens: 0.5, notify: false };
+  const settings = Object.assign({}, defaults, JSON.parse(localStorage.getItem('dc.settings') || '{}'));
+  function bindSetting(id, valId, fmt = v => v) {
+    const el = $(id);
+    const isBox = el.type === 'checkbox';
+    isBox ? el.checked = settings[id] : el.value = settings[id];
+    const show = () => { if (valId) $(valId).textContent = fmt(settings[id]); };
+    show();
+    el.addEventListener('input', () => {
+      settings[id] = isBox ? el.checked : parseFloat(el.value);
+      localStorage.setItem('dc.settings', JSON.stringify(settings));
+      show();
+      if (id === 'notify' && el.checked && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+    });
+  }
+  bindSetting('hold', 'holdVal');
+  bindSetting('cool', 'coolVal');
+  bindSetting('sens', 'sensVal', v => Math.round((1 - (v - 0.3) / 0.5) * 100) + '%');
+  bindSetting('notify');
+
+  // ---------- counter ----------
+  const today = () => new Date().toISOString().slice(0, 10);
+  function loadCount() {
+    const c = JSON.parse(localStorage.getItem('dc.count') || '{}');
+    return c.day === today() ? c : { day: today(), n: 0, last: null };
+  }
+  let tally = loadCount();
+  function renderCount() {
+    $('count').textContent = tally.n;
+    $('lastCaught').textContent = tally.last ? 'Last caught at ' + new Date(tally.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Clean so far.';
+  }
+  function bump() {
+    tally = loadCount();
+    tally.n += 1; tally.last = Date.now();
+    localStorage.setItem('dc.count', JSON.stringify(tally));
+    renderCount();
+  }
+  $('resetBtn').onclick = () => { tally = { day: today(), n: 0, last: null }; localStorage.setItem('dc.count', JSON.stringify(tally)); renderCount(); };
+  renderCount();
+
+  // ---------- clip storage (IndexedDB) ----------
+  const dbP = new Promise((res, rej) => {
+    const r = indexedDB.open('doomscroll-callout', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('clips', { keyPath: 'id', autoIncrement: true });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  const tx = async (mode, fn) => { const db = await dbP; return new Promise((res, rej) => { const t = db.transaction('clips', mode); const out = fn(t.objectStore('clips')); t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error); }); };
+  let clips = []; // {id, name, url}
+  let hostedClips = []; // from clips/manifest.json
+  async function refreshClips() {
+    clips.forEach(c => URL.revokeObjectURL(c.url));
+    const rows = await tx('readonly', s => s.getAll());
+    clips = rows.map(r => ({ id: r.id, name: r.name, url: URL.createObjectURL(r.blob) }));
+    const ul = $('clipList'); ul.innerHTML = '';
+    const all = [...hostedClips.map(h => ({ ...h, hosted: true })), ...clips];
+    if (!all.length) { ul.innerHTML = '<li class="hint">No clips yet. A voice will roast you instead.</li>'; return; }
+    for (const c of all) {
+      const li = document.createElement('li');
+      const span = document.createElement('span'); span.textContent = c.name + (c.hosted ? ' (built in)' : ''); li.appendChild(span);
+      const row = document.createElement('div'); row.className = 'row';
+      const play = document.createElement('button'); play.className = 'secondary'; play.textContent = '▶'; play.onclick = () => new Audio(c.url).play();
+      row.appendChild(play);
+      if (!c.hosted) { const del = document.createElement('button'); del.className = 'secondary'; del.textContent = 'Remove'; del.onclick = async () => { await tx('readwrite', s => s.delete(c.id)); refreshClips(); }; row.appendChild(del); }
+      li.appendChild(row); ul.appendChild(li);
+    }
+  }
+  $('clipInput').addEventListener('change', async e => {
+    for (const f of e.target.files) await tx('readwrite', s => s.add({ name: f.name, blob: f }));
+    e.target.value = ''; refreshClips();
+  });
+  fetch('clips/manifest.json').then(r => r.ok ? r.json() : { clips: [] }).then(m => {
+    hostedClips = (m.clips || []).map(f => ({ name: f, url: 'clips/' + encodeURIComponent(f) }));
+  }).catch(() => {}).finally(refreshClips);
+
+  // ---------- callout ----------
+  const roasts = [
+    ['Phone down.', 'You said you would lock in. You lied.'],
+    ['Caught you.', 'That reel is not going to finish your work.'],
+    ['Again?', 'The code is not going to write itself.'],
+    ['Seriously?', 'Put it face down and walk away.'],
+    ['Doomscroll detected.', 'Your future self is disappointed.'],
+  ];
+  let currentAudio = null, lastClip = -1;
+  function pickClip() {
+    const all = [...hostedClips, ...clips];
+    if (!all.length) return null;
+    let i = Math.floor(Math.random() * all.length);
+    if (all.length > 1 && i === lastClip) i = (i + 1) % all.length;
+    lastClip = i; return all[i];
+  }
+  function callout(isTest) {
+    const [title, line] = roasts[Math.min(isTest ? 0 : Math.max(tally.n - 1, 0), roasts.length - 1)];
+    $('calloutTitle').textContent = title; $('calloutLine').textContent = line;
+    $('callout').classList.add('show');
+    if (currentAudio) currentAudio.pause();
+    const clip = pickClip();
+    if (clip) { currentAudio = new Audio(clip.url); currentAudio.play().catch(() => speak(title + ' ' + line)); }
+    else speak(title + ' ' + line);
+    if (settings.notify && document.hidden && 'Notification' in window && Notification.permission === 'granted') new Notification('📵 ' + title, { body: line });
+    clearTimeout(callout.t); callout.t = setTimeout(dismiss, 6000);
+  }
+  function speak(text) { if (!('speechSynthesis' in window)) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = 1.05; speechSynthesis.speak(u); }
+  function dismiss() { $('callout').classList.remove('show'); }
+  $('dismissBtn').onclick = () => { dismiss(); if (currentAudio) currentAudio.pause(); };
+  $('testBtn').onclick = () => callout(true);
+
+  // ---------- detection ----------
+  let model = null, stream = null, timer = null, phoneSince = null, lastCallout = 0;
+  function setStatus(text, cls) { $('statusText').textContent = text; $('dot').className = 'dot ' + (cls || ''); }
+
+  $('startBtn').onclick = async () => {
+    $('startBtn').disabled = true;
+    try {
+      setStatus('Starting camera…', 'warn');
+      stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' }, audio: false });
+      video.srcObject = stream; await video.play();
+      $('placeholder').style.display = 'none';
+      if (!model) { setStatus('Loading detection model (first time takes a few seconds)…', 'warn'); model = await cocoSsd.load({ base: 'lite_mobilenet_v2' }); }
+      $('stopBtn').disabled = false;
+      setStatus('Watching. Stay locked in.', 'on');
+      timer = setInterval(tick, 300);
+    } catch (err) {
+      console.error(err);
+      setStatus(err.name === 'NotAllowedError' ? 'Camera access was blocked. Allow it in the address bar and try again.' : 'Could not start: ' + err.message, 'bad');
+      $('startBtn').disabled = false;
+    }
+  };
+  $('stopBtn').onclick = () => {
+    clearInterval(timer); timer = null;
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null; phoneSince = null; $('meter').style.width = '0';
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+    $('placeholder').style.display = '';
+    $('startBtn').disabled = false; $('stopBtn').disabled = true;
+    setStatus('Paused');
+  };
+
+  let busy = false;
+  async function tick() {
+    if (busy || !model || video.readyState < 2) return;
+    busy = true;
+    try {
+      const preds = await model.detect(video, 10, 0.2);
+      overlay.width = video.videoWidth; overlay.height = video.videoHeight;
+      ctx.clearRect(0, 0, overlay.width, overlay.height);
+      const phones = preds.filter(p => p.class === 'cell phone' && p.score >= settings.sens);
+      ctx.lineWidth = 4; ctx.font = '18px system-ui';
+      for (const p of phones) {
+        const [x, y, w, h] = p.bbox;
+        ctx.strokeStyle = '#ff3b3b'; ctx.strokeRect(x, y, w, h);
+      }
+      const now = Date.now();
+      if (phones.length) {
+        phoneSince = phoneSince || now;
+        const held = (now - phoneSince) / 1000;
+        $('meter').style.width = Math.min(100, held / settings.hold * 100) + '%';
+        setStatus('Phone spotted… ' + held.toFixed(1) + 's', 'bad');
+        if (held >= settings.hold && now - lastCallout > settings.cool * 1000) {
+          lastCallout = now; phoneSince = null; bump(); callout(false);
+        }
+      } else {
+        phoneSince = null; $('meter').style.width = '0';
+        setStatus('Watching. Stay locked in.', 'on');
+      }
+    } catch (e) { console.error(e); }
+    busy = false;
+  }
+})();
+</script>
+</body>
+</html>
